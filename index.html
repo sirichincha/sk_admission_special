@@ -5,6 +5,96 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ระบบแจ้งความจำนง ห้องเรียนพิเศษ ม.1 และ ม.4 ปีการศึกษา 2570 | โรงเรียนสระแก้ว</title>
 
+  <!-- ==================== GAS API BRIDGE (สำหรับ GitHub Pages) ==================== -->
+  <script>
+    (function (global) {
+      'use strict';
+
+      // [สำคัญ] นำ Web App URL (/exec) ที่ได้จากการ Deploy Code.gs มาวางแทนที่ตรงนี้
+      var GAS_API_URL = 'https://script.google.com/macros/s/AKfycbymDeAXvOWzWgG7Ch_N4j2q2-uHg4XI7k0NUHiRQa7DCLPafAICFdp2dFMjxBSN0nSu/exec';
+      global.GAS_API_URL = GAS_API_URL;
+
+      // หากเปิดใน Google Apps Script โดยตรง ให้ใช้ของเดิมไม่ต้องทับ
+      if (global.google && global.google.script && global.google.script.run) {
+        return;
+      }
+
+      var API_METHODS = [
+        'serverGetPublicInitData', 'serverGetFormStatus', 'serverGetThaiAddressData',
+        'serverSubmitForm', 'serverLookupConfirmationId',
+        'serverLogin', 'serverVerifySession', 'serverLogout',
+        'serverLoadDashboardData', 'serverCheckStudentById', 'serverUpdateStudentData',
+        'serverDeleteStudent', 'serverGetDriveImageBase64',
+        'serverToggleFormStatus', 'serverExportToExcel',
+        'serverLoadNewsAdmin', 'serverSaveNews', 'serverDeleteNews',
+        'serverLoadUsers', 'serverAddUser', 'serverEditUser', 'serverDeleteUser'
+      ];
+
+      function callGasApi(action, args, successHandler, failureHandler) {
+        var apiUrl = String(global.GAS_API_URL || '').trim();
+        if (!apiUrl || apiUrl.indexOf('YOUR_DEPLOYMENT_ID') !== -1) {
+          var cfgErr = new Error('ยังไม่ได้ตั้งค่า GAS_API_URL ที่ด้านบนของไฟล์ index.html');
+          if (typeof failureHandler === 'function') failureHandler(cfgErr);
+          else console.error(cfgErr.message);
+          return;
+        }
+
+        fetch(apiUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: action, args: args })
+        })
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ (HTTP ' + response.status + ')');
+            }
+            return response.text();
+          })
+          .then(function (rawText) {
+            var parsed;
+            try {
+              parsed = JSON.parse(rawText);
+            } catch (e) {
+              throw new Error('เซิร์ฟเวอร์ไม่ตอบกลับเป็น JSON กรุณาตรวจสอบสิทธิ์ Deploy Web App เป็น "Anyone (ทุกคน)"');
+            }
+            if (parsed && parsed.ok === true) {
+              if (typeof successHandler === 'function') successHandler(parsed.data);
+            } else {
+              throw new Error((parsed && parsed.error) ? parsed.error : 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์');
+            }
+          })
+          .catch(function (err) {
+            if (typeof failureHandler === 'function') {
+              failureHandler(err instanceof Error ? err : new Error(String(err)));
+            } else {
+              console.error('[GAS API Error - ' + action + ']:', err);
+            }
+          });
+      }
+
+      function createRunner(successHandler, failureHandler) {
+        var runner = {
+          withSuccessHandler: function (fn) { return createRunner(fn, failureHandler); },
+          withFailureHandler: function (fn) { return createRunner(successHandler, fn); }
+        };
+        for (var i = 0; i < API_METHODS.length; i++) {
+          (function (methodName) {
+            runner[methodName] = function () {
+              var args = Array.prototype.slice.call(arguments);
+              callGasApi(methodName, args, successHandler, failureHandler);
+            };
+          })(API_METHODS[i]);
+        }
+        return runner;
+      }
+
+      global.google = global.google || {};
+      global.google.script = global.google.script || {};
+      global.google.script.run = createRunner(null, null);
+    })(window);
+  </script>
+
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- SweetAlert2 -->
@@ -271,59 +361,6 @@
       }
     }
   </style>
-<!-- ==================== GITHUB PAGES -> GAS API BRIDGE ==================== -->
-  <script>
-    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbymDeAXvOWzWgG7Ch_N4j2q2-uHg4XI7k0NUHiRQa7DCLPafAICFdp2dFMjxBSN0nSu/exec';
-
-    (function initGasBridge() {
-      // ถ้าเปิดผ่าน Google Apps Script โดยตรง ให้ใช้ระบบเดิม
-      if (typeof window.google !== 'undefined' && window.google.script && window.google.script.run) {
-        return;
-      }
-
-      function createRunner(successHandler, failureHandler) {
-        return new Proxy({}, {
-          get: function (_, prop) {
-            if (prop === 'withSuccessHandler') {
-              return function (fn) { return createRunner(fn, failureHandler); };
-            }
-            if (prop === 'withFailureHandler') {
-              return function (fn) { return createRunner(successHandler, fn); };
-            }
-            return function () {
-              const args = Array.prototype.slice.call(arguments);
-              // ใช้ text/plain เพื่อเลี่ยง CORS Preflight (OPTIONS) ของ Google Apps Script
-              fetch(GAS_API_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: String(prop), args: args })
-              })
-              .then(function (res) {
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                return res.json();
-              })
-              .then(function (data) {
-                if (data && data.ok) {
-                  if (typeof successHandler === 'function') successHandler(data.result);
-                } else {
-                  const err = new Error((data && data.error) || 'API Error');
-                  if (typeof failureHandler === 'function') failureHandler(err);
-                }
-              })
-              .catch(function (err) {
-                if (typeof failureHandler === 'function') failureHandler(err);
-              });
-            };
-          }
-        });
-      }
-
-      window.google = window.google || {};
-      window.google.script = {
-        run: createRunner(null, null)
-      };
-    })();
-  </script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -771,7 +808,6 @@
         </div>
       </div>
     </section>
-
     <!-- ==================== VIEW 6: DASHBOARD ==================== -->
     <section id="view-dashboard" class="app-view hidden">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -1317,7 +1353,7 @@
       </div>
     </div>
   </div>
- <!-- ==================== JAVASCRIPT (ES5/ES6 SAFE) ==================== -->
+<!-- ==================== JAVASCRIPT (ES5/ES6 SAFE) ==================== -->
   <script>
     var LOGO_URL = 'https://img2.pic.in.th/pic/sakaeo-logo-01e069aaa713786278.png';
     // ตรา สพฐ. สำหรับบัตรประจำตัวผู้สมัคร (สามารถเปลี่ยนเป็นลิงก์รูปจาก Google Drive ของโรงเรียนได้)
@@ -2004,7 +2040,7 @@
       renderHomePlans();
     }
 
-function renderHomePlans() {
+    function renderHomePlans() {
       var lvl = state.homePlansTab;
       var cfg = getLevelConfig(lvl);
       var sub = document.getElementById('home-plans-subtitle');
@@ -3183,8 +3219,7 @@ function renderHomePlans() {
         .withFailureHandler(handleApiFailure)
         .serverSubmitForm(data);
     }
-
-    // =========================================================================
+// =========================================================================
     // REFS CARD PNG GENERATOR (CANVAS)
     // =========================================================================
     function saveSuccessCardAsImage() {
@@ -3631,7 +3666,6 @@ function renderHomePlans() {
       }
       dateSet.sort();
 
-      var colsPerDate = (lvl === 'M4') ? 4 : 3;
       var colsPerDate = 3;
       var tHead = '<thead><tr>' +
         '<th rowspan="2" class="plan-name bg-blue-50 sticky left-0 z-10">แผนการเรียน (' + cfg.label + ')</th>' +
@@ -4417,7 +4451,6 @@ function renderHomePlans() {
       var lastName = nameParts.slice(1).join(' ') || '';
       var photoUrl = safeUrl(student['Student Photo URL (รูปถ่ายนักเรียน)']);
 
-      var isQuota = level === 'M4' && (student['Is Sakaeo Quota (นักเรียนโรงเรียนสระแก้ว โควตา)'] === 'ใช่' || (appId.length === 7 && appId.charAt(2) === '3'));
       var subTitle = 'ชั้น' + cfg.fullTitle + ' ห้องเรียนพิเศษ';
 
       var rankMap = {};
@@ -4647,7 +4680,7 @@ function renderHomePlans() {
           '</div>' +
         '</div>' +
 
-        '<!-- Title Block (ใบสมัครก่อน ชื่อโรงเรียนทีหลัง) -->' +
+        '<!-- Title Block -->' +
         '<div style="text-align:center;line-height:1.2;padding-bottom:4px;border-bottom:1px solid #000;margin-bottom:4px;">' +
           '<div style="font-size:16pt;font-weight:700;">ใบสมัครเข้าเรียนต่อประเภทห้องเรียนพิเศษ ชั้น' + escapeHtml(cfg.fullTitle) + ' ปีการศึกษา 2570</div>' +
           '<div style="font-size:15pt;font-weight:700;">โรงเรียนสระแก้ว สำนักงานเขตพื้นที่การศึกษามัธยมศึกษาสระแก้ว</div>' +
@@ -5149,4 +5182,4 @@ function renderHomePlans() {
     }
   </script>
 </body>
-</html> 
+</html>    
