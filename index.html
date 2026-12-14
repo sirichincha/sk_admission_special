@@ -271,152 +271,59 @@
       }
     }
   </style>
-/**
- * ============================================================================
- * Google Apps Script API Bridge สำหรับ GitHub Pages
- * หน้าที่: จำลองคำสั่ง google.script.run ให้ส่ง Request ผ่าน fetch() ไปยัง
- *        Google Apps Script Web App (doPost) โดยไม่ต้องแก้โค้ดเดิมใน index.html
- * ============================================================================
- */
-(function (global) {
-  'use strict';
+<!-- ==================== GITHUB PAGES -> GAS API BRIDGE ==================== -->
+  <script>
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbymDeAXvOWzWgG7Ch_N4j2q2-uHg4XI7k0NUHiRQa7DCLPafAICFdp2dFMjxBSN0nSu/exec';
 
-  // --------------------------------------------------------------------------
-  // [สำคัญ] นำ Web App URL (/exec) ที่ได้จากการ Deploy Code.gs มาวางที่นี่
-  // --------------------------------------------------------------------------
-  var GAS_API_URL = https://script.google.com/macros/s/AKfycbymDeAXvOWzWgG7Ch_N4j2q2-uHg4XI7k0NUHiRQa7DCLPafAICFdp2dFMjxBSN0nSu/exec';
-
-  // เปิดให้เข้าถึงหรือปรับเปลี่ยน URL จากภายนอกได้ (เผื่อใช้ทดสอบ)
-  global.GAS_API_URL = GAS_API_URL;
-
-  // หากเปิดหน้าเว็บอยู่ภายใน Google Apps Script โดยตรง ไม่ต้องทับของเดิม
-  if (global.google && global.google.script && global.google.script.run) {
-    return;
-  }
-
-  // รายชื่อฟังก์ชันทั้งหมดที่อนุญาตให้เรียกใช้งาน (ตรงกับ API_HANDLERS ใน Code.gs)
-  var API_METHODS = [
-    // Public
-    'serverGetPublicInitData',
-    'serverGetFormStatus',
-    'serverGetThaiAddressData',
-    'serverSubmitForm',
-    'serverLookupConfirmationId',
-    // Auth
-    'serverLogin',
-    'serverVerifySession',
-    'serverLogout',
-    // Staff
-    'serverLoadDashboardData',
-    'serverCheckStudentById',
-    'serverUpdateStudentData',
-    'serverDeleteStudent',
-    'serverGetDriveImageBase64',
-    // Admin
-    'serverToggleFormStatus',
-    'serverExportToExcel',
-    'serverLoadNewsAdmin',
-    'serverSaveNews',
-    'serverDeleteNews',
-    'serverLoadUsers',
-    'serverAddUser',
-    'serverEditUser',
-    'serverDeleteUser'
-  ];
-
-  /**
-   * ส่งคำสั่งแบบ POST ไปยัง Google Apps Script JSON API
-   * ใช้ Content-Type: text/plain;charset=utf-8 เพื่อหลีกเลี่ยง CORS Preflight (OPTIONS)
-   */
-  function callGasApi(action, args, successHandler, failureHandler) {
-    var apiUrl = String(global.GAS_API_URL || '').trim();
-
-    if (!apiUrl || apiUrl.indexOf('YOUR_DEPLOYMENT_ID') !== -1) {
-      var cfgErr = new Error('ยังไม่ได้ตั้งค่า GAS_API_URL ในไฟล์ gas-api-bridge.js');
-      if (typeof failureHandler === 'function') {
-        failureHandler(cfgErr);
-      } else {
-        console.error(cfgErr.message);
+    (function initGasBridge() {
+      // ถ้าเปิดผ่าน Google Apps Script โดยตรง ให้ใช้ระบบเดิม
+      if (typeof window.google !== 'undefined' && window.google.script && window.google.script.run) {
+        return;
       }
-      return;
-    }
 
-    fetch(apiUrl, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8'
-      },
-      body: JSON.stringify({
-        action: action,
-        args: args
-      })
-    })
-      .then(function (response) {
-        if (!response.ok) {
-          throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ (HTTP ' + response.status + ')');
-        }
-        return response.text();
-      })
-      .then(function (rawText) {
-        var parsed;
-        try {
-          parsed = JSON.parse(rawText);
-        } catch (parseErr) {
-          throw new Error(
-            'เซิร์ฟเวอร์ไม่ตอบกลับเป็น JSON กรุณาตรวจสอบว่า Deploy Web App ตั้งค่าสิทธิ์เป็น "Anyone (ทุกคน)" แล้ว'
-          );
-        }
-
-        if (parsed && parsed.ok === true) {
-          if (typeof successHandler === 'function') {
-            successHandler(parsed.data);
+      function createRunner(successHandler, failureHandler) {
+        return new Proxy({}, {
+          get: function (_, prop) {
+            if (prop === 'withSuccessHandler') {
+              return function (fn) { return createRunner(fn, failureHandler); };
+            }
+            if (prop === 'withFailureHandler') {
+              return function (fn) { return createRunner(successHandler, fn); };
+            }
+            return function () {
+              const args = Array.prototype.slice.call(arguments);
+              // ใช้ text/plain เพื่อเลี่ยง CORS Preflight (OPTIONS) ของ Google Apps Script
+              fetch(GAS_API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: String(prop), args: args })
+              })
+              .then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+              })
+              .then(function (data) {
+                if (data && data.ok) {
+                  if (typeof successHandler === 'function') successHandler(data.result);
+                } else {
+                  const err = new Error((data && data.error) || 'API Error');
+                  if (typeof failureHandler === 'function') failureHandler(err);
+                }
+              })
+              .catch(function (err) {
+                if (typeof failureHandler === 'function') failureHandler(err);
+              });
+            };
           }
-        } else {
-          var errMsg = (parsed && parsed.error) ? parsed.error : 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์';
-          throw new Error(errMsg);
-        }
-      })
-      .catch(function (err) {
-        if (typeof failureHandler === 'function') {
-          failureHandler(err instanceof Error ? err : new Error(String(err)));
-        } else {
-          console.error('[GAS API Error - ' + action + ']:', err);
-        }
-      });
-  }
-
-  /**
-   * สร้าง Object จำลอง google.script.run ที่รองรับการต่อ Chain
-   * เช่น google.script.run.withSuccessHandler(fn).withFailureHandler(fn).serverLogin(u, p)
-   */
-  function createRunner(successHandler, failureHandler) {
-    var runner = {
-      withSuccessHandler: function (fn) {
-        return createRunner(fn, failureHandler);
-      },
-      withFailureHandler: function (fn) {
-        return createRunner(successHandler, fn);
+        });
       }
-    };
 
-    for (var i = 0; i < API_METHODS.length; i++) {
-      (function (methodName) {
-        runner[methodName] = function () {
-          var args = Array.prototype.slice.call(arguments);
-          callGasApi(methodName, args, successHandler, failureHandler);
-        };
-      })(API_METHODS[i]);
-    }
-
-    return runner;
-  }
-
-  // ติดตั้งลงใน window.google.script.run เพื่อให้โค้ดใน index.html ใช้งานได้ทันที
-  global.google = global.google || {};
-  global.google.script = global.google.script || {};
-  global.google.script.run = createRunner(null, null);
-})(window);
+      window.google = window.google || {};
+      window.google.script = {
+        run: createRunner(null, null)
+      };
+    })();
+  </script>
 </head>
 <body class="min-h-screen flex flex-col">
 
